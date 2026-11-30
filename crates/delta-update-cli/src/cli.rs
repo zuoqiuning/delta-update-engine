@@ -33,6 +33,13 @@ pub enum Command {
     VerifyKey(VerifyKeyArgs),
     /// Print the public key and key ID derived from a secret key.
     KeyInfo(KeyInfoArgs),
+    /// Generate a password-protected minisign key pair the engine can read.
+    #[command(after_help = "\
+密钥必须用非空密码保护：引擎读不了 `minisign -W` 生成的无密码密钥。\n\
+先设置环境变量再运行，密码不会出现在命令行参数里：\n\
+   PowerShell  $env:MINISIGN_PASSWORD=\"...\"; delta-update keygen --out release/keys --name release-1\n\
+   Bash        MINISIGN_PASSWORD=\"...\" delta-update keygen --out release/keys --name release-1")]
+    Keygen(KeygenArgs),
     /// Inspect a published endpoint and its artifacts.
     Doctor(DoctorArgs),
     /// Inspect a local journal directory (offline update diagnostics).
@@ -52,6 +59,13 @@ pub enum Command {
     Rollback(RollbackArgs),
     /// Move an already published version to another channel (canary → stable).
     Promote(PromoteArgs),
+    /// Edit plugins.delta-update in tauri.conf.json atomically.
+    Config(ConfigArgs),
+    /// Build a release tree isomorphic to the installed Tauri directory.
+    #[command(after_help = "\
+`release --to` 必须是与安装目录同构的快照，不是 target/release（那里有上万个构建产物）。\n\
+本命令按 tauri.conf.json 的 mainBinaryName/resources/externalBin 精确生成快照目录。")]
+    TauriSnapshot(TauriSnapshotArgs),
 }
 
 /// Generate patches, manifest and signature, then publish.
@@ -60,18 +74,24 @@ pub enum Command {
 /// COS_REGION). `s3://` reads S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY (optional
 /// S3_SESSION_TOKEN, S3_REGION, S3_ENDPOINT), with AWS_* aliases. A local
 /// directory needs no credentials.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct ReleaseArgs {
-    /// New build output directory.
+    /// Read parameters from a JSON config file; explicit CLI flags win.
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+    /// Emit a one-line JSON summary on success (stays machine-parseable).
+    #[arg(long)]
+    pub json: bool,
+    /// New build output directory. Required unless --config supplies it.
     #[arg(long)]
     pub to: PathBuf,
-    /// New version (SemVer), written into the manifest.
+    /// New version (SemVer), written into the manifest. Required unless --config supplies it.
     #[arg(long)]
     pub version: String,
-    /// Object store: cos://bucket, s3://bucket, or a local directory.
+    /// Object store: cos://bucket, s3://bucket, or a local directory. Required unless --config supplies it.
     #[arg(long)]
     pub bucket: String,
-    /// minisign secret key file (path only; content never goes on the command line).
+    /// minisign secret key file. Required unless --config supplies it.
     #[arg(long)]
     pub key: PathBuf,
     /// Extra minisign secret key to co-sign the manifest with.
@@ -194,6 +214,23 @@ pub struct VerifyArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct KeygenArgs {
+    /// Output directory for `<name>.key` (secret) and `<name>.pub` (public).
+    #[arg(long, default_value = "release/keys")]
+    pub out: PathBuf,
+    /// Base name of the key files; must be a plain file name.
+    #[arg(long, default_value = "release-1")]
+    pub name: String,
+    /// Environment variable holding a NON-EMPTY password for the secret key.
+    /// The password is never accepted as a CLI argument (process lists leak it).
+    #[arg(long, default_value = "MINISIGN_PASSWORD", value_name = "ENV_VAR")]
+    pub password_env: String,
+    /// Emit one machine-readable JSON object with paths, public key and key id.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
 pub struct VerifyKeyArgs {
     /// minisign secret key file.
     #[arg(long)]
@@ -301,6 +338,9 @@ pub struct DoctorArgs {
     /// Emit machine-readable JSON.
     #[arg(long)]
     pub json: bool,
+    /// Allow a placeholder endpoint in --check-config (PACKAGING WILL NEVER UPDATE).
+    #[arg(long)]
+    pub allow_placeholder: bool,
 }
 
 #[derive(Debug, Args)]
@@ -455,6 +495,57 @@ pub struct PromoteArgs {
     #[arg(long)]
     pub verify: bool,
     /// Emit machine-readable JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub command: ConfigCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    /// Set the manifest endpoint in plugins.delta-update.
+    #[command(name = "set")]
+    SetEndpoint(ConfigSetEndpointArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ConfigSetEndpointArgs {
+    /// New HTTPS endpoint URL (e.g. https://bucket.cos.../manifests/latest.json).
+    #[arg(long)]
+    pub endpoint: String,
+    /// Project root containing src-tauri/tauri.conf.json.
+    #[arg(long, default_value = ".")]
+    pub dir: PathBuf,
+    /// Accept a placeholder endpoint (local scaffolding tests only).
+    #[arg(long)]
+    pub allow_placeholder: bool,
+    /// Emit one machine-readable JSON object.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct TauriSnapshotArgs {
+    /// Project root containing src-tauri/tauri.conf.json.
+    #[arg(long, default_value = ".")]
+    pub dir: PathBuf,
+    /// Build output tree; defaults to <dir>/target/release.
+    #[arg(long)]
+    pub from: Option<PathBuf>,
+    /// Snapshot output directory; defaults to <dir>/release/snapshot.
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Override bundle.mainBinaryName when the config does not set one.
+    #[arg(long)]
+    pub main_binary: Option<String>,
+    /// Replace an existing snapshot directory.
+    #[arg(long)]
+    pub clean: bool,
+    /// Emit one machine-readable JSON object describing the snapshot.
     #[arg(long)]
     pub json: bool,
 }

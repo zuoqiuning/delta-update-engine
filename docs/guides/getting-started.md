@@ -30,7 +30,7 @@ delta-update doctor --check-config --dir .
 
 ```toml
 # src-tauri/Cargo.toml
-tauri-plugin-delta-update = "1.2.0"   # 需要控制台日志时加 features = ["logging"]
+tauri-plugin-delta-update = "1.3.0"   # 需要控制台日志时加 features = ["logging"]
 ```
 
 ```rust
@@ -80,23 +80,28 @@ pwsh -ExecutionPolicy Bypass -File .\real-test\run.ps1
 
 ### 2.2 你需要准备的三样东西
 
-**① 一个 COS 桶**（或任何支持 HTTPS 的对象存储）
+**① 一个 COS 桶**（或任何支持 HTTPS 的对象存储）——**先定桶名再打包**
 
 插件只直接请求**清单 URL**——你的 `latest.json`，签名固定为同目录的 `latest.json.minisig`，其余对象键由清单内部指定。COS 桶的组织方式由构建工具管理，你不需要手工维护目录结构。如果使用私有桶，需要一个能生成预签名 URL 的签名服务（协议见协议文档 §9.5）。
 
+> **endpoint 在编译期写进二进制，改一次就要重新打包。** 不要用 `init` 生成的 `your-bucket` 占位地址直接打包——那样会得到一个“永远收不到更新”的安装包。`delta-update doctor --check-config` 现在默认对占位 endpoint 返回非零；确定桶名后用 `delta-update config set --endpoint <真实 HTTPS URL>` 原子改写，或给 `init --endpoint` 传真实地址。仅在做本地脚手架测试时才需要 `--allow-placeholder`。
+
 **② 一对 minisign 密钥（至少一把，建议两把）**
 
-```bash
-# 生成第一把（release-1，日常发布用）
-minisign -G -p release-1.pub -s release-1.key
+不用安装 `minisign`，CLI 已内置 `keygen`：
 
-# 生成第二把（release-2，轮换备用，务必离线保管）
-minisign -G -p release-2.pub -s release-2.key
+```powershell
+$env:MINISIGN_PASSWORD = "<一个非空强密码>"
+delta-update keygen --out release/keys --name release-1
+$env:MINISIGN_PASSWORD = "<另一个强密码>"
+delta-update keygen --out release/keys --name release-2
 ```
+
+输出 `release/keys/release-1.key`（私钥）、`release/keys/release-1.pub`（公钥）、可直接粘贴的公钥字符串与 key id。密钥**必须带非空密码**——引擎读不了 `minisign -W` 生成的无密码密钥（`keygen` 会强制这一点并在写盘前自检）。发布时 CLI 从 `MINISIGN_PASSWORD` 读取密码，密码不出现在命令行参数里。
 
 两把公钥在首次发布时就要写进客户端配置。`tauri.conf.json` 在编译期被嵌入二进制，运行期不会从磁盘重新读取，因此它等价于“编译期内嵌的信任锚”。**不要等到需要轮换时才引入第二把**——旧客户端不会信任它，轮换将无法通过更新通道完成。
 
-取公钥不必手工复制：`delta-update init --signing-key release-1.key --signing-key release-2.key` 会从私钥派生公钥并填入 `signing_public_keys`。私钥必须带密码（`minisign -G` 默认如此），CLI 从 `MINISIGN_PASSWORD` 读取密码；用 `minisign -W` 生成的无密码密钥无法被读取，请重新生成。
+取公钥不必手工复制：`delta-update init --signing-key release/keys/release-1.key --signing-key release/keys/release-2.key` 会从私钥派生公钥并填入 `signing_public_keys`。
 
 **③ 一个构建侧 CLI**
 
@@ -111,7 +116,7 @@ minisign -G -p release-2.pub -s release-2.key
 
 ```toml
 [dependencies]
-tauri-plugin-delta-update = "1.2.0"
+tauri-plugin-delta-update = "1.3.0"
 ```
 
 **src-tauri/src/main.rs（或 lib.rs）**
@@ -204,6 +209,21 @@ delta-update init \
 
 > **只有一种情况需要额外选择**：显式使用 `--permission-set manage` 时，前端不能调用 `confirm_healthy()`——此时设置 `auto_confirm: true` 由插件兜底，或在 Rust 侧调用 `tauri_plugin_delta_update::confirm_healthy(app.handle())`，或改用默认的 `manage-confirm`。两者都不做时不会立刻出错，但回滚保护实际处于关闭状态。
 
+**多窗口应用（启动器 + 游戏窗口等）把权限收窄到启动器窗口。** capability 的 `windows` 字段按窗口 label 授权；不要把更新权限写成全局，否则游戏 WebView 也会拿到 `prepare`/`restart_to_apply`。为更新单独建一个 capability 只授权启动器窗口：
+
+```json
+// src-tauri/capabilities/updater.json
+{
+  "identifier": "updater",
+  "windows": ["launcher"],
+  "permissions": ["core:default", "delta-update:manage-confirm"]
+}
+```
+
+其余窗口的 capability 不要包含任何 `delta-update:*` 权限。即使 WebView 被攻破，攻击者也只能在被授权的窗口里触发已就绪的更新，无法强制替换任意文件或绕过签名。
+
+**monorepo（如 `client/src-tauri/`）**：所有 CLI 命令用 `--dir client` 指定项目根（`doctor --check-config --dir client`、`init --dir client`、`delta-update config set --endpoint ... --dir client`、`tauri-snapshot --dir client`）。快照默认写到 `<dir>/release/snapshot`。
+
 **零前端代码**：`delta-update init --auto ...` 会写入 `auto_check/auto_apply/auto_confirm = true`，应用启动后自动检查并准备、退出时替换、下次启动自动确认，无需任何前端代码；需要进度条或“稍后提醒”时再接入 SDK。
 
 **完成。** 默认 `auto_check=true`、`auto_apply=false`、`auto_confirm=false`：后台只检查/准备，是否在退出时静默替换、是否自动健康确认必须由应用显式开启。这样可以避免“一个可选更新功能把主应用启动搞坏”或“坏更新被过早确认”。需要全自动体验时，把 `auto_apply` 与 `auto_confirm` 设为 `true`，并确保健康确认时机符合业务实际。下面章节解释如何自定义 UI、监听事件和排查问题。
@@ -292,6 +312,23 @@ await updater.start();          // 读取快照并开始监听
 ```
 
 按钮的可用性也来自同一处：`view.canCheck` / `view.canPrepare` / `view.canRestart` / `view.canCancel` / `view.canSkip` / `view.isBusy`。React hook 返回的就是这些字段（同一份实现），Vue/Svelte 直接对 `describeUpdate(state)` 的结果做条件渲染，语义不会分叉。
+
+**进度与“上次失败原因”**。下载/准备进度不必自己算百分比：`view.progressPercent`（0–100，`total=0` 时为 `null`）。`Failed` 状态没有监听也会留下痕迹——`status()` 与事件 payload 都带 `last_error`（最近一次失败，离开 `Failed` 后仍保留；成功的 `check` 会清除它）。设置页可以这样展示：
+
+```typescript
+const view = describeUpdate(state);            // state 来自 status() 或事件
+if (view.lastError) {
+  if (view.errorIsTransient) {
+    // 网络超时、限流、文件占用：后台会重试，不打扰用户
+    console.debug('update retryable', view.lastError.code);
+  } else {
+    // 签名/配置/清单失败：需要提示用户或联系支持
+    showSettingPageError(view.lastError.user_action);
+  }
+}
+```
+
+`view.errorIsTransient` 按 `retryable || category === 'network'` 判定，和引擎的 `EngineError::retryable()` 一致；本地化请用稳定的 `error.action`，不要解析 `message`。
 
 React 18+ 可以直接用子路径 hook（`react` 是可选 peer 依赖）：
 

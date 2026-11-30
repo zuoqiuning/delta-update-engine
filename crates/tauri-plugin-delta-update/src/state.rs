@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use delta_update_engine::{
-    CheckOutcome, Engine, EngineError, EngineState, PreparedUpdate, StatePayload,
+    CheckOutcome, Engine, EngineError, EngineState, ErrorPayload, PreparedUpdate, StatePayload,
 };
 use tokio::sync::Mutex;
 
@@ -39,6 +39,10 @@ pub struct PluginState {
     skipped_version: RwLock<Option<String>>,
     /// From the last check: the oldest version the publisher still supports.
     min_supported_version: RwLock<Option<String>>,
+    /// Last observed failure, kept after leaving `Failed` so a settings page
+    /// can render "last check failed: ..." without the app hooking the event
+    /// stream. Cleared on a successful check/prepare/health confirmation.
+    last_error: RwLock<Option<ErrorPayload>>,
     last_check: RwLock<Option<(Instant, CheckOutcome)>>,
     prepared: RwLock<Option<PreparedUpdate>>,
     journal_root: PathBuf,
@@ -65,6 +69,7 @@ impl PluginState {
             target_version: RwLock::new(None),
             skipped_version: RwLock::new(skipped_version),
             min_supported_version: RwLock::new(None),
+            last_error: RwLock::new(None),
             last_check: RwLock::new(None),
             prepared: RwLock::new(None),
             journal_root,
@@ -90,6 +95,7 @@ impl PluginState {
             target_version: RwLock::new(None),
             skipped_version: RwLock::new(None),
             min_supported_version: RwLock::new(None),
+            last_error: RwLock::new(Some(error.to_payload())),
             last_check: RwLock::new(None),
             prepared: RwLock::new(None),
             journal_root: PathBuf::new(),
@@ -135,6 +141,9 @@ impl PluginState {
     /// is logged and applied, because a bookkeeping bug must never freeze the
     /// UI. Progress ticks inside one state share its name and are not checked.
     pub fn set_state(&self, state: EngineState) {
+        if let EngineState::Failed { error, .. } = &state {
+            self.set_last_error(Some(error.clone()));
+        }
         if let Ok(mut current) = self.snapshot.write() {
             if current.name() != state.name() && !current.can_transition_to(&state) {
                 tracing::warn!(
@@ -144,6 +153,16 @@ impl PluginState {
                 );
             }
             *current = state;
+        }
+    }
+
+    pub fn last_error(&self) -> Option<ErrorPayload> {
+        self.last_error.read().ok().and_then(|value| value.clone())
+    }
+
+    pub fn set_last_error(&self, error: Option<ErrorPayload>) {
+        if let Ok(mut slot) = self.last_error.write() {
+            *slot = error;
         }
     }
 
@@ -167,6 +186,7 @@ impl PluginState {
         }
         payload.target_version = self.target_version();
         payload.skipped_version = self.skipped_version();
+        payload.last_error = self.last_error();
         payload
     }
 

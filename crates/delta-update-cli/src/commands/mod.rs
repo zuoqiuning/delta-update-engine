@@ -1,12 +1,15 @@
+pub mod config;
 pub mod doctor;
 pub mod init;
 pub mod inspect;
 pub mod key_info;
+pub mod keygen;
 pub mod migrate;
 pub mod promote;
 pub mod release;
 pub mod report;
 pub mod rollback;
 pub mod serve;
+pub mod tauri_snapshot;
 pub mod verify;
 pub mod verify_key;

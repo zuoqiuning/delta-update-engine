@@ -67,6 +67,8 @@ fn release_args(
     dry_run: bool,
 ) -> ReleaseArgs {
     ReleaseArgs {
+        config: None,
+        json: false,
         to: fixture.to.clone(),
         version: version.to_string(),
         bucket: fixture.publish.display().to_string(),

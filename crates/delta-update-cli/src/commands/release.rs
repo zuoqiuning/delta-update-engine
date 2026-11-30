@@ -37,7 +37,27 @@ struct BaselineStat {
 }
 
 pub fn run(args: &ReleaseArgs) -> anyhow::Result<()> {
-    release(args)
+    // Apply --config before any validation: CLI flags explicitly present on
+    // the command line win, the file only fills what was omitted.
+    let mut effective = args.clone();
+    crate::release_config::apply(&mut effective)?;
+    release(&effective)?;
+    if args.json {
+        let summary = serde_json::json!({
+            "v": 1,
+            "tool": "delta-update-cli",
+            "version": effective.version,
+            "channel": effective.channel,
+            "bucket": effective.bucket,
+            "release_kind": if effective.initial { "initial" } else if effective.rollback { "rollback" } else { "incremental" },
+            "pipeline": effective.pipeline,
+            "dry_run": effective.dry_run,
+            "config": effective.config,
+            "report": effective.report,
+        });
+        println!("{}", serde_json::to_string(&summary)?);
+    }
+    Ok(())
 }
 
 pub fn release(args: &ReleaseArgs) -> anyhow::Result<()> {

@@ -729,9 +729,17 @@ impl HttpFetcher {
                     .await
                 {
                     Ok(Some(receipt)) => return Ok(receipt),
-                    Ok(None) => {}
+                    Ok(None) => {
+                        // Either the server refused Range or the object is too
+                        // small to benefit. Warn so slow single-stream downloads
+                        // are explainable in logs (modules.md §2.4).
+                        tracing::warn!(
+                            key,
+                            "parallel ranged download unavailable (server does not support Range or object is small); falling back to a single stream"
+                        );
+                    }
                     Err(error) if error.retryable() => {
-                        tracing::debug!(key, %error, "ranged download failed; falling back to a single stream");
+                        tracing::warn!(key, %error, "ranged download failed; falling back to a single stream");
                     }
                     Err(error) if self.signing.is_some() && is_expired_status(&error) => {
                         tracing::warn!(key, %error, "signed URL expired during ranged download; retrying as a single stream");

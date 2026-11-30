@@ -8,8 +8,11 @@ import {
   isPrepared,
   isRolledBack,
   isUpdateRequired,
+  isTransientError,
+  progressPercent,
   type UpdateStateName,
   type UpdateStatePayload,
+  type UpdateError,
 } from '../src';
 
 function payload(state: UpdateStateName, extra: Partial<UpdateStatePayload> = {}): UpdateStatePayload {
@@ -167,5 +170,43 @@ describe('describeUpdate', () => {
       describeUpdate(payload('Prepared', { version: '2.0.0', target_version: '2.0.0' })).canSkip,
     ).toBe(false);
     expect(describeUpdate(null).canSkip).toBe(false);
+  });
+});
+
+describe('last error and progress', () => {
+  const sigError: UpdateError = {
+    ...failure,
+    code: 'E_SIGNATURE_INVALID',
+    category: 'signature',
+    retryable: false,
+    action: 'contact_support',
+  };
+  const netError: UpdateError = {
+    ...failure,
+    code: 'E_NETWORK_TIMEOUT',
+    category: 'network',
+    retryable: true,
+  };
+
+  it('keeps last_error after leaving Failed', () => {
+    const idle = payload('Idle', { last_error: sigError });
+    const view = describeUpdate(idle);
+    expect(view.lastError?.code).toBe('E_SIGNATURE_INVALID');
+    expect(view.errorIsTransient).toBe(false);
+    expect(describeUpdate(null).lastError).toBeNull();
+  });
+
+  it('classifies transient errors by retryable or network category', () => {
+    expect(isTransientError(netError)).toBe(true);
+    expect(isTransientError(sigError)).toBe(false);
+    expect(isTransientError(null)).toBe(false);
+    expect(describeUpdate(payload('Idle', { last_error: netError })).errorIsTransient).toBe(true);
+  });
+
+  it('computes a bounded percent and tolerates total=0', () => {
+    expect(progressPercent(payload('Downloading', { progress: { total: 200, completed: 50 } }))).toBe(25);
+    expect(progressPercent(payload('Downloading', { progress: { total: 0, completed: 0 } }))).toBeNull();
+    expect(progressPercent(payload('Downloading', { progress: { total: 100, completed: 300 } }))).toBe(100);
+    expect(progressPercent(payload('Idle'))).toBeNull();
   });
 });

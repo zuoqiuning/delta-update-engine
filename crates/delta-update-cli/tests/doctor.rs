@@ -123,6 +123,7 @@ fn doctor_args(endpoint: &str, public_key: &Path) -> cli::DoctorArgs {
         watch: None,
         interval: 60,
         json: false,
+        allow_placeholder: false,
     }
 }
 
@@ -223,6 +224,7 @@ fn check_config_args(dir: &Path) -> cli::DoctorArgs {
         watch: None,
         interval: 60,
         json: false,
+        allow_placeholder: false,
     }
 }
 
@@ -335,6 +337,24 @@ fn doctor_check_config_rejects_an_insecure_endpoint() {
             .map(delta_update_engine::EngineError::code),
         Some("E_ENDPOINT_INSECURE")
     );
+}
+
+#[test]
+fn doctor_check_config_rejects_a_placeholder_endpoint_by_default() {
+    let project = config_project(delta_update_cli::scaffold::PLACEHOLDER_ENDPOINT);
+    let error = pipeline::doctor(&check_config_args(project.path())).unwrap_err();
+    assert!(
+        error.to_string().contains("placeholder"),
+        "expected a placeholder diagnostic, got: {error}"
+    );
+}
+
+#[test]
+fn doctor_check_config_allows_a_placeholder_only_when_explicit() {
+    let project = config_project(delta_update_cli::scaffold::PLACEHOLDER_ENDPOINT);
+    let mut args = check_config_args(project.path());
+    args.allow_placeholder = true;
+    pipeline::doctor(&args).unwrap();
 }
 
 #[test]

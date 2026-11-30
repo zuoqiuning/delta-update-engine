@@ -431,6 +431,8 @@ pub async fn publish_with_cli(
         .map_err(|err| format!("write release key: {err}"))?;
 
     pipeline::release(&ReleaseArgs {
+        config: None,
+        json: false,
         to: to.to_path_buf(),
         version: version.to_string(),
         bucket: bucket.display().to_string(),

@@ -4,7 +4,7 @@
 //! missing `plugins.delta-update` section to `tauri.conf.json` and keeps the
 //! original as `.bak`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use serde_json::Value;
@@ -67,6 +67,46 @@ pub(crate) fn write_capability(
         println!("已写入 {}", path.display());
     }
     Ok(true)
+}
+
+/// The endpoint `init` writes when the developer has not chosen a bucket yet.
+/// A shipped binary with this value can never receive updates, so `doctor`
+/// rejects it by default (opt out with `--allow-placeholder`).
+pub const PLACEHOLDER_ENDPOINT: &str =
+    "https://your-bucket.cos.ap-guangzhou.myqcloud.com/manifests/latest.json";
+
+/// Detect placeholder/incomplete endpoints that would produce a permanently
+/// offline app. Checks the exact `init` placeholder plus common host/Label
+/// sentinels, case-insensitively, so hand-edited placeholders are caught too.
+pub fn is_placeholder_endpoint(endpoint: &str) -> bool {
+    let lower = endpoint.trim().to_ascii_lowercase();
+    if lower == PLACEHOLDER_ENDPOINT.to_ascii_lowercase() {
+        return true;
+    }
+    let Ok(url) = url::Url::parse(&lower) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or("");
+    // `example.com` is intentionally NOT flagged: docs and existing tests use
+    // it as a stand-in for a real endpoint. Only unmistakable sentinels count.
+    host.starts_with("your-bucket")
+        || host.starts_with("changeme")
+        || host.contains("placeholder")
+        || lower.contains("your-bucket")
+}
+
+/// Find the Tauri config file under a project root.
+pub fn find_tauri_config(dir: &Path) -> anyhow::Result<PathBuf> {
+    ["src-tauri/tauri.conf.json", "tauri.conf.json"]
+        .into_iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+        .with_context(|| {
+            format!(
+                "tauri.conf.json not found under {} (pass --dir <project root>)",
+                dir.display()
+            )
+        })
 }
 
 /// Merge `plugins.delta-update` into `src-tauri/tauri.conf.json`.
@@ -140,7 +180,7 @@ pub(crate) fn merge_plugin_config(dir: &Path, config: &Value, quiet: bool) -> an
 
 /// Replace `path` without ever exposing a truncated file: write a sibling
 /// temporary file first, then rename over the target.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let temp = path.with_extension("json.tmp");
     std::fs::write(&temp, bytes)?;
     std::fs::rename(&temp, path).inspect_err(|_| {

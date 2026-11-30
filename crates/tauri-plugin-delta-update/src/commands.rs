@@ -180,6 +180,8 @@ async fn run_check<R: Runtime>(
             .filter(|_| outcome.update_required),
     );
     state.record_check(&outcome);
+    // A successful check proves the previous failure is no longer current.
+    state.set_last_error(None);
     Ok(outcome)
 }
 

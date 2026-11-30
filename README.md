@@ -2,7 +2,7 @@
 
 面向 **Windows 10+ 桌面 Tauri 2** 的文件级增量更新内核：只下载变化的文件，应用退出后由独立替换进程完成替换，下次启动即为新版本；失败可回滚，签名先于落盘。
 
-> **`1.2.0` 已发布** — 公共 API 保持兼容。本版新增：多基线清单（`deltas`，跳版本升级也能走差分）、`release --baseline`、`promote`（canary → stable 不重打包）、`init`/`migrate` 自动写编辑器 schema、状态 payload 带 `target_version`/`skipped_version`，后台检查失败不再打断界面。接入反馈请用 [反馈模板](https://github.com/zuoqiuning/delta-update-engine/issues/new?template=rc-feedback.yml)。
+> **`1.3.0` 已发布** — 公共 API 保持兼容。本版新增：多基线清单（`deltas`，跳版本升级也能走差分）、`release --baseline`、`promote`（canary → stable 不重打包）、`init`/`migrate` 自动写编辑器 schema、状态 payload 带 `target_version`/`skipped_version`，后台检查失败不再打断界面。接入反馈请用 [反馈模板](https://github.com/zuoqiuning/delta-update-engine/issues/new?template=rc-feedback.yml)。
 
 | 支持矩阵 | |
 | --- | --- |
@@ -16,12 +16,13 @@
 ## 安装
 
 ```bash
-cargo add delta-update-engine@1.2.0
-cargo add tauri-plugin-delta-update@1.2.0
-pnpm add tauri-plugin-delta-update-api
+# 应用只需加插件；delta-update-engine 是它的传递依赖，不要单独 cargo add。
+cargo add tauri-plugin-delta-update@1.3.0
+# 仅当需要在前端 SDK（进度条、“稍后提醒”、自定义 UI）时安装：
+pnpm add tauri-plugin-delta-update-api@1.3.0
 ```
 
-npm 包的 `latest` 指向当前稳定版；需要锁定次要版本时写 `tauri-plugin-delta-update = "1.2"`。
+**版本对齐**：Rust crate 与 npm 包同源同版本（当前 `1.3.0`）。请显式写出 `@1.3.0` 或锁定 `1.3`；不要依赖 registry 的 `latest` 标签——若你看到 npm `latest` 仍指向旧版，说明发布流水线的 dist-tag 尚未更新，按上面的精确版本安装即可，协议与 Rust 1.3 完全兼容。锁定次要版本时 Rust 写 `tauri-plugin-delta-update = "1.3"`，npm 写 `tauri-plugin-delta-update-api@1.3`。
 
 ## 快速接入（零前端代码）
 
@@ -33,7 +34,7 @@ delta-update doctor --check-config --dir .
 
 ```toml
 # src-tauri/Cargo.toml
-tauri-plugin-delta-update = "1.2.0"
+tauri-plugin-delta-update = "1.3.0"
 ```
 
 ```rust

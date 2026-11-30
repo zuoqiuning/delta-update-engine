@@ -164,6 +164,18 @@ pub(crate) fn check_plugin_config(args: &DoctorArgs) -> anyhow::Result<()> {
             }
         }
     }
+    // A placeholder endpoint compiles and passes schema validation, but the
+    // shipped app can never receive an update. Fail the check so CI cannot
+    // accidentally bless a "working" installer that is permanently offline.
+    let placeholder = crate::scaffold::is_placeholder_endpoint(&config.endpoint);
+    let mut config_errors = Vec::new();
+    if placeholder && !args.allow_placeholder {
+        config_errors.push(format!(
+            "endpoint `{}` is a placeholder; the packaged app will NEVER receive updates. Set a real bucket URL (see `delta-update config set --endpoint`), or pass --allow-placeholder only for local scaffolding tests",
+            config.endpoint
+        ));
+    }
+
     let (confirm_granted, capability_errors) =
         inspect_capabilities(&args.dir.join("src-tauri/capabilities"));
     if !config.auto_confirm && !confirm_granted {
@@ -172,7 +184,9 @@ pub(crate) fn check_plugin_config(args: &DoctorArgs) -> anyhow::Result<()> {
                 .into(),
         );
     }
-    let ok = capability_errors.is_empty();
+    let mut errors = config_errors;
+    errors.extend(capability_errors);
+    let ok = errors.is_empty();
 
     if args.json {
         let value = serde_json::json!({
@@ -182,11 +196,12 @@ pub(crate) fn check_plugin_config(args: &DoctorArgs) -> anyhow::Result<()> {
             "ok": ok,
             "config": path,
             "endpoint": config.endpoint,
+            "endpoint_placeholder": placeholder,
             "channel": config.channel,
             "config_version": config.config_version,
             "install_mode": install_mode,
             "confirm_health_granted": confirm_granted,
-            "errors": capability_errors,
+            "errors": errors,
             "warnings": warnings,
         });
         println!("{}", serde_json::to_string_pretty(&value)?);
@@ -199,18 +214,15 @@ pub(crate) fn check_plugin_config(args: &DoctorArgs) -> anyhow::Result<()> {
             config.signing_public_keys.len(),
             install_mode.as_deref().unwrap_or("unknown")
         ));
-        for error in &capability_errors {
-            output::error(&format!("capability: {error}"));
+        for error in &errors {
+            output::error(&format!("config: {error}"));
         }
         for warning in &warnings {
             output::warn(warning);
         }
     }
     if !ok {
-        bail!(
-            "{} capability problem(s) under src-tauri/capabilities (invalid JSON or unknown delta-update permission)",
-            capability_errors.len()
-        );
+        bail!("{} config/capability problem(s) (placeholder endpoint, invalid capability JSON or unknown delta-update permission)", errors.len());
     }
     Ok(())
 }

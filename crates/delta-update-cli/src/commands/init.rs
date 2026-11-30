@@ -7,9 +7,7 @@ use url::Url;
 
 use crate::cli::InitArgs;
 use crate::output::Console;
-
-const PLACEHOLDER_ENDPOINT: &str =
-    "https://your-bucket.cos.ap-guangzhou.myqcloud.com/manifests/latest.json";
+use crate::scaffold::PLACEHOLDER_ENDPOINT;
 
 struct Existing {
     endpoint: Option<String>,

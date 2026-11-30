@@ -2,6 +2,21 @@
 
 本项目遵循 [SemVer](https://semver.org/)。发布前必须同步更新本文件。
 
+## [1.3.0] - 2026-12-01
+
+接入体验改进（基于真实接入反馈）：
+
+- **新增 `delta-update keygen`**：CLI 内置 minisign 密钥对生成（`--out/--name/--password-env`），强制非空密码并在写盘前自检，彻底去掉 Windows 上手工安装 minisign、交互输密码、`-W` 密钥读不了这一步。输出可直接粘贴的公钥与 key id，支持 `--json`。
+- **新增 `delta-update tauri-snapshot`**：读取 `tauri.conf.json` 的 `bundle.mainBinaryName/resources/externalBin`，从 `target/release` 生成与安装目录同构的发布快照，解决“`--to` 误指 `target/release`”导致清单路径与安装目录不一致的问题。支持文件/目录资源、glob、目标三元组后缀的 sidecar；明确 `uninstall.exe` 是 NSIS 产物、不在清单管理范围。
+- **endpoint 防呆**：`doctor --check-config` 默认对 `your-bucket`/`changeme` 等占位 endpoint 返回非零（`--allow-placeholder` 仅供本地脚手架测试）；新增 `delta-update config set --endpoint` 原子改写并保持 `.bak`。
+- **发布配置与摘要**：`release --config <file>` 从 snake_case JSON 读全部参数（命令行显式 flag 优先），`release --json` 输出机器可读摘要，缓解 Windows shell 拼接引号问题。
+- **状态可观测性**：`status`/事件 payload 新增 `last_error`（离开 `Failed` 后仍保留，成功的 `check` 清除），前端 `describeUpdate` 新增 `errorIsTransient`（网络/超时静默重试 vs 配置/签名提示用户）与 `progressPercent`（自动处理 `total=0`）。均为新增可选字段，协议保持兼容。
+- **修复多基线审计缺口**：`audit_release()` 现遍历每个 `FileEntry.deltas[]` 并 HEAD 校验对象，`release --pipeline` 审计与 `promote --verify` 不再漏检额外基线补丁缺失。
+- **发布端基线上限校验**：`manifest::build()` 拒绝每文件超过 16 个基线或重复 `from_version`，避免生成客户端 `parse_manifest` 会拒绝的清单。
+- **Range 回退可见性**：服务端不支持 Range 或对象过小时从静默 `debug` 改为 `warn`，慢速单流下载可解释。
+- **文档纠偏**：明确“应用只需插件、`delta-update-engine` 是传递依赖”、npm 与 Rust 版本对齐、`--to` 语义、多窗口 capability 按 label 收窄、monorepo `--dir`、设置页展示 `last_error`；修正 `modules.md` 中“注册表路径定位/阈值默认 2”两处与实现不符的表述（实现为 exe 权威定位、阈值 3）。
+- **分发与验收**：release 工作流新增预编译 Windows x64 CLI 二进制作为 Release 资产；`real-test/nsis-e2e.md` 给出真实安装目录 → 更新 → 回滚的手动验收步骤。
+
 ## [1.2.0] - 2026-11-21
 
 - **状态快照携带 `target_version` / `skipped_version`**：`status` 与 `delta-update://state` 现在总是带上最近一次检查找到的可用版本，以及被 `skip_version`/回滚记录的版本。窗口在检查之后才打开时，可以直接渲染“有 v2.1.0 可用”，不必再跑一次 `check`。`target_version` 总是输出（`null` 表示检查过但没有更新，旧插件缺少该键），`skipped_version` 无值则省略；旧前端不受影响，`types_contract` 已覆盖。

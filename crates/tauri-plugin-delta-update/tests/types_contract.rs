@@ -148,6 +148,10 @@ fn state_payload_fields_match_the_typescript_sdk() {
     });
     payload.target_version = Some("2.0.0".into());
     payload.skipped_version = Some("1.9.0".into());
+    payload.last_error = Some(
+        EngineError::Network(delta_update_engine::NetworkError::Timeout("slow".into()))
+            .to_payload(),
+    );
     let rust = serialized_fields(&payload);
 
     // Every emitted field must exist in the SDK, and every required SDK field
@@ -155,7 +159,16 @@ fn state_payload_fields_match_the_typescript_sdk() {
     for field in &rust {
         assert!(ts.contains(field), "UpdateStatePayload is missing {field}");
     }
-    for required in ["v", "state", "version", "progress", "error", "timestamp"] {
+    for required in [
+        "v",
+        "state",
+        "version",
+        "progress",
+        "error",
+        "target_version",
+        "last_error",
+        "timestamp",
+    ] {
         assert!(
             rust.contains(required),
             "payload must always emit {required}"

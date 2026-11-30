@@ -77,7 +77,20 @@ export interface UpdateStatePayload {
   target_version?: string | null;
   /** Version hidden by `skipVersion()` or recorded by a rollback. */
   skipped_version?: string | null;
+  /** Last failure, kept after leaving `Failed` for a settings page to show. Null = none; absent = old plugin. */
+  last_error?: UpdateError | null;
   timestamp: string;
+}
+
+/**
+ * Whether a failure is transient and safe to retry silently in the background.
+ * Network timeouts, rate limits and temporary locks are transient; signature,
+ * config and manifest failures need a human. Mirrors EngineError::retryable.
+ */
+export function isTransientError(error: UpdateError | null | undefined): boolean {
+  if (!error) return false;
+  if (error.retryable) return true;
+  return error.category === 'network';
 }
 
 export interface CheckResult {
@@ -217,6 +230,12 @@ export interface UpdateView {
   /** `skipVersion()` will be accepted: an offer exists and nothing is locked in. */
   canSkip: boolean;
   error: UpdateError | null;
+  /** Last failure even after leaving `Failed`, for a settings page to show. */
+  lastError: UpdateError | null;
+  /** True for network/timeouts/locks: safe to retry silently in the background. */
+  errorIsTransient: boolean;
+  /** 0-100 while downloading/preparing/committing; null when no progress. Handles total=0. */
+  progressPercent: number | null;
 }
 
 export function describeUpdate(state: UpdateStatePayload | null): UpdateView {
@@ -255,5 +274,17 @@ export function describeUpdate(state: UpdateStatePayload | null): UpdateView {
         state?.state === 'Cancelled' ||
         state?.state === 'Failed'),
     error: state?.error ?? null,
+    lastError: state?.last_error ?? null,
+    errorIsTransient: isTransientError(state?.error ?? state?.last_error),
+    progressPercent: progressPercent(state),
   };
+}
+
+/** Duration-independent percentage; never NaN/Infinity, total<=0 → null. */
+export function progressPercent(state: UpdateStatePayload | null): number | null {
+  const progress = state?.progress;
+  if (!progress || progress.total <= 0) return null;
+  const ratio = progress.completed / progress.total;
+  if (!Number.isFinite(ratio)) return null;
+  return Math.max(0, Math.min(100, Math.round(ratio * 100)));
 }

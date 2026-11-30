@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号，必须与 workspace.package.version 一致（例如 1.2.0）"
+        description: "版本号，必须与 workspace.package.version 一致（例如 1.3.0）"
         required: true
         type: string
   push:
@@ -47,6 +47,39 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+
+  # Prebuilt CLI so first-time users don't spend ~4 minutes compiling on
+  # Windows. The binary is Windows-only by design (compile_error! off Windows).
+  binary:
+    needs: verify
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: build delta-update.exe (x86_64-pc-windows-msvc)
+        shell: pwsh
+        run: |
+          cargo build --release -p delta-update-cli --bin delta-update --target x86_64-pc-windows-msvc --locked
+          $src = "target/x86_64-pc-windows-msvc/release/delta-update.exe"
+          if (-not (Test-Path $src)) { throw "expected binary not found: $src" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $src "dist/delta-update-x86_64-pc-windows-msvc.exe"
+      - name: publish binary as a release asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          $tag = $env:RELEASE_VERSION
+          $asset = "dist/delta-update-x86_64-pc-windows-msvc.exe"
+          if (-not (gh release view $tag 2>$null)) {
+            gh release create $tag --title $tag --notes "delta-update CLI prebuilt binary (Windows x64). crates and npm package published separately." $asset
+          } else {
+            gh release upload $tag $asset --clobber
+          }
 
   publish:
     needs: verify

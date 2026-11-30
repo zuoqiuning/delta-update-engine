@@ -86,6 +86,23 @@ pub(crate) fn audit_release(
                 None => missing.push(format!("{kind} object {key} is missing")),
             }
         }
+        // Multibaseline patches are the only way a client several versions
+        // behind upgrades with a delta. An audit that skipped them could pass
+        // a release whose extra baselines point at objects that were never
+        // uploaded (promote --verify and release --pipeline both use this).
+        for baseline in &entry.deltas {
+            match publisher.head(&baseline.delta_key)? {
+                Some(size) if size == baseline.delta_size => {}
+                Some(size) => missing.push(format!(
+                    "delta object {} (from {}) has size {size}, manifest says {}",
+                    baseline.delta_key, baseline.from_version, baseline.delta_size
+                )),
+                None => missing.push(format!(
+                    "delta object {} (from {}) is missing",
+                    baseline.delta_key, baseline.from_version
+                )),
+            }
+        }
         rows.push(AuditRow {
             path: path.clone(),
             strategy: entry.strategy.as_str().to_string(),

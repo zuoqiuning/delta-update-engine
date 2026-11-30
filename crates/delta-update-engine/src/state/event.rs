@@ -50,6 +50,11 @@ pub struct StatePayload {
     /// The version the user skipped ("later") or a rollback recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped_version: Option<String>,
+    /// Last failure, kept after the state leaves `Failed` so a settings page
+    /// can show "last check failed: ...". Always serialized (possibly `null`):
+    /// `null` means "no failure recorded"; an absent key means an old plugin.
+    #[serde(default)]
+    pub last_error: Option<crate::error::ErrorPayload>,
     pub timestamp: String,
 }
 
@@ -114,6 +119,7 @@ impl StatePayload {
             min_supported_version,
             target_version: None,
             skipped_version: None,
+            last_error: None,
             timestamp: now_rfc3339(),
         }
     }

@@ -8,4 +8,5 @@ pub mod ignore;
 pub mod output;
 pub mod pipeline;
 pub mod publisher;
+pub mod release_config;
 pub mod scaffold;

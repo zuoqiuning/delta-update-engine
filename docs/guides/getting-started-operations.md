@@ -6,6 +6,22 @@
 
 本节只给出最小必要流程。完整参数和 CI 配置见构建发布操作手册。
 
+### 6.0 `to` 到底指什么（先读这一节）
+
+**`--to` 不是 `target/release`，而是与安装目录同构的“发布快照”。** `target/release` 里有上万个构建产物（`.rlib`、`.d`、`incremental/` 等），NSIS 装完却只有主 exe、`resources/`、`externalBin/` 等少数文件。清单里的相对路径必须与安装目录**逐字节一致**，否则更新会替换错文件或留下旧 exe。
+
+用 CLI 从 Tauri 配置生成快照（它读取 `bundle.mainBinaryName` / `resources` / `externalBin`，并按安装形态复制）：
+
+```bash
+delta-update tauri-snapshot --dir client            # monorepo 指向 client/
+# 输出 client/release/snapshot/；加 --clean 覆盖已有快照，--json 给出文件清单
+```
+
+快照默认写到 `<项目根>/release/snapshot`。注意：
+
+- `uninstall.exe` 由 NSIS 生成、**不在清单里**，更新器不会动它——这是刻意设计（卸载器不能被更新流程替换）。不要把 `uninstall.exe` 放进快照。
+- 每次发版对同一个 `tauri.conf.json` 生成快照，保证 `from`/`to` 两版布局一致；配置变了（新增 resource、改 mainBinaryName）要先确认安装目录形态确实随之变化。
+
 ### 6.1 发布一条命令
 
 ```bash
@@ -28,6 +44,26 @@ CLI 内部会：
 2. 逐文件比对 `from/` 与 `to/`，对可差分的变化文件生成 qbsdiff+zstd `.tdp`；超过阈值时回退全量。
 3. 用 minisign 私钥对清单签名。
 4. **先上传补丁和全量对象，再上传签名，最后上传清单**（原子发布顺序）。
+
+**参数太长、Windows 引号踩坑？用发布配置文件。** 从 JSON 读取所有参数，命令行显式传入的 flag 仍然优先：
+
+```json
+// delta-update.release.json
+{
+  "from": "client/release/snapshot-2.0.0", "from_version": "2.0.0",
+  "to": "client/release/snapshot", "version": "2.1.0",
+  "bucket": "cos://your-bucket", "prefix": "releases",
+  "key": "release/keys/release-1.key",
+  "pipeline": true, "report": ".reports/2.1.0.json"
+}
+```
+
+```bash
+delta-update release --config delta-update.release.json
+# 命令行覆盖：delta-update release --config delta-update.release.json --bucket cos://mirror
+```
+
+字段用 `snake_case`，未知字段会报错（防止拼写错误被静默忽略）。加 `--json` 会在结束时打印一行机器可读摘要（含 `version/channel/bucket/release_kind`），方便外层脚本判断。
 
 ### 6.2 CI 中注入私钥
 

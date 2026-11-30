@@ -243,6 +243,7 @@ mod tests {
             watch: None,
             interval: 60,
             json: true,
+            allow_placeholder: false,
         }
     }
 

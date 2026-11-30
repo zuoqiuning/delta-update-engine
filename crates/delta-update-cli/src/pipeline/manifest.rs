@@ -66,7 +66,28 @@ pub struct ManifestInput<'a> {
 
 /// Build deterministic manifest bytes. The signature covers exactly these
 /// bytes, so file ordering must not depend on the filesystem walk order.
+/// Clients reject more than 16 baselines per file (`MAX_DELTAS_PER_FILE`).
+/// Catch it at publish time so we never sign a manifest clients refuse.
+pub const MAX_DELTAS_PER_FILE: usize = 16;
+
 pub fn build(input: ManifestInput<'_>) -> anyhow::Result<Vec<u8>> {
+    for (path, file) in &input.files {
+        if file.deltas.len() > MAX_DELTAS_PER_FILE {
+            anyhow::bail!(
+                "file `{path}` has {} baselines; clients accept at most {MAX_DELTAS_PER_FILE} (drop old --baseline entries)",
+                file.deltas.len()
+            );
+        }
+        let mut versions = std::collections::BTreeSet::new();
+        for delta in &file.deltas {
+            if !versions.insert(&delta.from_version) {
+                anyhow::bail!(
+                    "file `{path}` declares baseline {} twice",
+                    delta.from_version
+                );
+            }
+        }
+    }
     let manifest = OutputManifest {
         schema: SCHEMA,
         version: input.version.to_string(),
